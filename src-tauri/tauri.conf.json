@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "MyEditer - Markdown",
+        "title": "MyEditer",
         "width": 1280,
         "height": 820,
         "minWidth": 800,

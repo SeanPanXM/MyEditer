@@ -6,6 +6,7 @@ import { EditorView, keymap } from "@codemirror/view";
 import { basicSetup } from "codemirror";
 import { markdown } from "@codemirror/lang-markdown";
 import MarkdownIt from "markdown-it";
+import { getMessages, type Lang, type Settings } from "./i18n";
 import "./App.css";
 
 interface FileEntry {
@@ -139,8 +140,10 @@ export default function App() {
   const [savedContent, setSavedContent] = useState("");
   const [preview, setPreview] = useState("");
   const [previewVisible, setPreviewVisible] = useState(true);
+  const [lang, setLang] = useState<Lang>("zh");
   const [error, setError] = useState("");
 
+  const t = getMessages(lang);
   const dirty = content !== savedContent;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
@@ -161,10 +164,18 @@ export default function App() {
     invoke<string>("default_root")
       .then((path) => loadRoot(path))
       .catch((e) => setError(String(e)));
+    invoke<Settings>("get_settings")
+      .then((s) => {
+        setLang(s.language);
+        // Rust 侧 preview_visible 以持久化的 defaultPreview 初始化，此处直接采用当前会话状态。
+        setPreviewVisible(s.previewVisible);
+        document.documentElement.lang = s.language === "en" ? "en" : "zh-CN";
+      })
+      .catch((e) => setError(String(e)));
   }, [loadRoot]);
 
   const openFile = useCallback(async (path: string) => {
-    if (dirtyRef.current && !window.confirm("当前文档未保存，确定打开其他文件吗？")) {
+    if (dirtyRef.current && !window.confirm(t.confirmOpen)) {
       return;
     }
     try {
@@ -177,7 +188,7 @@ export default function App() {
     } catch (e) {
       setError(String(e));
     }
-  }, []);
+  }, [t]);
 
   const saveAs = useCallback(async () => {
     if (savingRef.current) return;
@@ -217,25 +228,67 @@ export default function App() {
   }, [activePath, content, saveAs]);
 
   const newDoc = useCallback(() => {
-    if (dirtyRef.current && !window.confirm("当前文档未保存，确定新建吗？")) return;
+    if (dirtyRef.current && !window.confirm(t.confirmNew)) return;
     setActivePath(null);
     setUntitled(true);
     setContent("");
     setSavedContent("");
     setError("");
-  }, []);
+  }, [t]);
 
   const closeDoc = useCallback(() => {
-    if (dirtyRef.current && !window.confirm("当前文档未保存，确定关闭吗？")) return;
+    if (dirtyRef.current && !window.confirm(t.confirmClose)) return;
     setActivePath(null);
     setUntitled(false);
     setContent("");
     setSavedContent("");
     setError("");
-  }, []);
+  }, [t]);
 
-  const menuHandlers = useRef({ newDoc, openFile, closeDoc, save, saveAs });
-  menuHandlers.current = { newDoc, openFile, closeDoc, save, saveAs };
+  const chooseFolder = useCallback(async () => {
+    try {
+      const folder = await invoke<string | null>("pick_folder");
+      if (folder) {
+        await loadRoot(folder);
+        setActivePath(null);
+        setUntitled(false);
+        setContent("");
+        setSavedContent("");
+      }
+    } catch (e) {
+      setError(String(e));
+    }
+  }, [loadRoot]);
+
+  const closeFolder = useCallback(() => {
+    if (dirtyRef.current && !window.confirm(t.confirmCloseFolder)) return;
+    setRoot("");
+    setEntries([]);
+    setActivePath(null);
+    setUntitled(false);
+    setContent("");
+    setSavedContent("");
+    setError("");
+  }, [t]);
+
+  const menuHandlers = useRef({
+    newDoc,
+    openFile,
+    closeDoc,
+    save,
+    saveAs,
+    chooseFolder,
+    closeFolder,
+  });
+  menuHandlers.current = {
+    newDoc,
+    openFile,
+    closeDoc,
+    save,
+    saveAs,
+    chooseFolder,
+    closeFolder,
+  };
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -261,6 +314,12 @@ export default function App() {
           break;
         case "save_as":
           h.saveAs();
+          break;
+        case "open_folder":
+          h.chooseFolder();
+          break;
+        case "close_folder":
+          h.closeFolder();
           break;
         default:
           break;
@@ -303,54 +362,59 @@ export default function App() {
     };
   }, []);
 
+  // 设置菜单（默认预览、界面语言）变更后同步前端状态。
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    listen<Settings>("settings-changed", (event) => {
+      // payload 携带 Rust 当前会话的 previewVisible，保证前后端与菜单勾选始终一致。
+      const nextLang: Lang = event.payload.language === "en" ? "en" : "zh";
+      setLang(nextLang);
+      setPreviewVisible(event.payload.previewVisible);
+      document.documentElement.lang = nextLang === "en" ? "en" : "zh-CN";
+    })
+      .then((fn) => {
+        if (cancelled) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
+      })
+      .catch((e) => setError(String(e)));
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
+
   useEffect(() => {
     const timer = window.setTimeout(() => setPreview(md.render(content)), 80);
     return () => window.clearTimeout(timer);
   }, [content]);
 
-  const chooseFolder = useCallback(async () => {
-    try {
-      const folder = await invoke<string | null>("pick_folder");
-      if (folder) {
-        await loadRoot(folder);
-        setActivePath(null);
-        setUntitled(false);
-        setContent("");
-        setSavedContent("");
-      }
-    } catch (e) {
-      setError(String(e));
-    }
-  }, [loadRoot]);
-
   const fileName = untitled
-    ? "未命名.md"
+    ? t.untitled
     : activePath
       ? activePath.split(/[\\/]/).pop()
-      : "未打开文件";
+      : t.noFile;
 
   return (
     <div className="app">
       <aside className="sidebar">
-        <div className="sidebar-head">
-          <div className="brand">MyEditer</div>
-          <button className="ghost-btn" onClick={chooseFolder}>
-            选择文件夹
-          </button>
-        </div>
-        <div className="root-path" title={root}>
-          {root || "未选择文件夹"}
-        </div>
         <div className="tree">
-          {entries.map((entry) => (
-            <TreeNode
-              key={entry.path}
-              entry={entry}
-              depth={0}
-              activePath={activePath}
-              onOpen={openFile}
-            />
-          ))}
+          {entries.length > 0 ? (
+            entries.map((entry) => (
+              <TreeNode
+                key={entry.path}
+                entry={entry}
+                depth={0}
+                activePath={activePath}
+                onOpen={openFile}
+              />
+            ))
+          ) : (
+            <div className="tree-empty">{t.emptyFolder}</div>
+          )}
         </div>
       </aside>
 
@@ -358,17 +422,7 @@ export default function App() {
         <header className="toolbar">
           <div className="file-title">
             {fileName}
-            {dirty && <span className="dirty-dot" title="未保存" />}
-          </div>
-          <div className="toolbar-actions">
-            <span className="hint">菜单：文件 / 视图</span>
-            <button
-              className="primary-btn"
-              onClick={save}
-              disabled={!activePath && !untitled}
-            >
-              保存
-            </button>
+            {dirty && <span className="dirty-dot" title={t.unsaved} />}
           </div>
         </header>
         {error && <div className="error-bar">{error}</div>}
@@ -385,9 +439,7 @@ export default function App() {
                 onSave={save}
               />
             ) : (
-              <div className="empty">
-                从左侧选择文件，或点击菜单「文件 → 新建」开始编辑
-              </div>
+              <div className="empty">{t.emptyEditor}</div>
             )}
           </section>
           {previewVisible && (

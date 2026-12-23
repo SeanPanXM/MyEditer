@@ -40,64 +40,16 @@ button {
   min-height: 0;
 }
 
-.sidebar-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px;
-  gap: 8px;
-}
-
-.brand {
-  font-weight: 600;
-  font-size: 15px;
-  letter-spacing: 0.2px;
-}
-
-.ghost-btn,
-.primary-btn {
-  border: 1px solid #d0d7de;
-  border-radius: 6px;
-  padding: 5px 10px;
-  background: #fff;
-  color: #1f2328;
-  font-size: 12px;
-}
-
-.ghost-btn:hover,
-.primary-btn:hover:not(:disabled) {
-  background: #f3f4f6;
-}
-
-.primary-btn {
-  background: #1f6feb;
-  border-color: #1f6feb;
-  color: #fff;
-}
-
-.primary-btn:hover:not(:disabled) {
-  background: #1a5fd0;
-}
-
-.primary-btn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.root-path {
-  padding: 0 14px 12px;
-  color: #6b7280;
-  font-size: 11px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  border-bottom: 1px solid #e5e7eb;
-}
-
 .tree {
   flex: 1;
   overflow: auto;
-  padding: 6px 0;
+  padding: 8px 0;
+}
+
+.tree-empty {
+  padding: 12px;
+  color: #8b949e;
+  font-size: 12px;
 }
 
 .tree-row {
@@ -165,7 +117,6 @@ button {
   flex: 0 0 48px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   padding: 0 16px;
   border-bottom: 1px solid #e5e7eb;
 }
@@ -182,17 +133,6 @@ button {
   height: 7px;
   border-radius: 50%;
   background: #d29922;
-}
-
-.toolbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.hint {
-  color: #8b949e;
-  font-size: 11px;
 }
 
 .error-bar {
