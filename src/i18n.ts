@@ -1,8 +1,11 @@
 export type Lang = "zh" | "en";
+export type RenderStyle = "github" | "clean";
 
 export interface Settings {
   defaultPreview: boolean;
   language: Lang;
+  renderStyle: RenderStyle;
+  fontSize: number;
   previewVisible: boolean;
 }
 
@@ -16,6 +19,8 @@ export interface Messages {
   confirmNew: string;
   confirmClose: string;
   confirmCloseFolder: string;
+  toggleSidebar: string;
+  resizeSidebar: string;
 }
 
 const messages: Record<Lang, Messages> = {
@@ -29,6 +34,8 @@ const messages: Record<Lang, Messages> = {
     confirmNew: "当前文档未保存，确定新建吗？",
     confirmClose: "当前文档未保存，确定关闭吗？",
     confirmCloseFolder: "当前文档未保存，确定关闭文件夹吗？",
+    toggleSidebar: "收起 / 展开侧边栏",
+    resizeSidebar: "拖动调整侧边栏宽度",
   },
   en: {
     untitled: "Untitled.md",
@@ -40,6 +47,8 @@ const messages: Record<Lang, Messages> = {
     confirmNew: "Current document has unsaved changes. Create a new document?",
     confirmClose: "Current document has unsaved changes. Close it?",
     confirmCloseFolder: "Current document has unsaved changes. Close the folder?",
+    toggleSidebar: "Collapse / expand sidebar",
+    resizeSidebar: "Drag to resize sidebar",
   },
 };
 

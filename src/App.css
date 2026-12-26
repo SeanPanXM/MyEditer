@@ -31,13 +31,42 @@ button {
 }
 
 .sidebar {
-  width: 260px;
-  flex: 0 0 260px;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid #e5e7eb;
   background: #f8f9fb;
   min-height: 0;
+  overflow: hidden;
+}
+
+.sidebar-resizer {
+  flex: 0 0 5px;
+  cursor: col-resize;
+  background: #f8f9fb;
+}
+
+.sidebar-resizer:hover,
+.sidebar-resizer:active {
+  background: #1f6feb;
+}
+
+.sidebar-collapse-btn {
+  flex: 0 0 18px;
+  width: 18px;
+  padding: 0;
+  border: 0;
+  border-right: 1px solid #e5e7eb;
+  background: #f8f9fb;
+  color: #8b949e;
+  font-size: 1rem;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sidebar-collapse-btn:hover {
+  background: #eef1f5;
+  color: #1f2328;
 }
 
 .tree {
@@ -49,7 +78,7 @@ button {
 .tree-empty {
   padding: 12px;
   color: #8b949e;
-  font-size: 12px;
+  font-size: 0.86rem;
 }
 
 .tree-row {
@@ -61,7 +90,7 @@ button {
   padding: 5px 12px;
   text-align: left;
   color: #374151;
-  font-size: 13px;
+  font-size: 0.93rem;
   line-height: 20px;
 }
 
@@ -139,7 +168,7 @@ button {
   padding: 8px 16px;
   background: #ffebe9;
   color: #cf222e;
-  font-size: 12px;
+  font-size: 0.86rem;
   border-bottom: 1px solid #ffcecb;
 }
 
@@ -185,7 +214,7 @@ button {
 .markdown-body {
   max-width: 760px;
   line-height: 1.75;
-  font-size: 14px;
+  font-size: 1rem;
 }
 
 .markdown-body h1,
@@ -211,6 +240,13 @@ button {
   font-size: 1.15em;
 }
 
+/* 简洁风格：标题下不再有 GitHub 风格的横线 */
+.markdown-body[data-render-style="clean"] h1,
+.markdown-body[data-render-style="clean"] h2 {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
 .markdown-body p,
 .markdown-body ul,
 .markdown-body ol,
@@ -218,6 +254,38 @@ button {
 .markdown-body pre,
 .markdown-body table {
   margin: 0.8em 0;
+}
+
+/* 微软雅黑等中文字体无真正斜体字面，WebView2/DirectWrite 对 CJK 也不做字形合成；
+   仅放开 font-synthesis 不足以让中文倾斜，故用 inline-block + skewX 合成视觉斜体。
+   max-width: 100% 防止长段斜体横向溢出，小 margin 补偿 inline-block 吸收的相邻空格。 */
+.markdown-body em {
+  display: inline-block;
+  max-width: 100%;
+  margin: 0 0.04em;
+  font-style: italic;
+  font-synthesis: style;
+  transform: skewX(-10deg);
+}
+
+.markdown-body s {
+  color: #6e7781;
+  text-decoration: line-through;
+}
+
+.markdown-body .task-list {
+  list-style: none;
+  padding-left: 0;
+}
+
+.markdown-body .task-list .task-list {
+  padding-left: 20px;
+}
+
+.markdown-body .task-checkbox {
+  margin-right: 8px;
+  vertical-align: -1px;
+  cursor: pointer;
 }
 
 .markdown-body a {
@@ -259,6 +327,23 @@ button {
   padding: 6px 10px;
 }
 
+.markdown-body u,
+.markdown-body ins {
+  text-decoration: underline;
+  text-underline-offset: 0.12em;
+}
+
 .markdown-body img {
   max-width: 100%;
+  border-radius: 4px;
+}
+
+.markdown-body .image-error {
+  display: inline-block;
+  color: #cf222e;
+  background: #ffebe9;
+  border: 1px solid #ffcecb;
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 0.86rem;
 }

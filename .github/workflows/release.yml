@@ -1,0 +1,57 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    name: 构建并发布 Release
+    runs-on: windows-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 设置 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: 设置 Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: 缓存 Rust 构建产物
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      # 版本号以 tag 为唯一来源；只改 CI 工作区，不提交回仓库。
+      # tag 名经 env 传入而非直接插值进 run，避免 git tag 中的 shell 元字符造成命令注入。
+      - name: 从 tag 同步版本号
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node scripts/set-version.mjs "$TAG"
+
+      - name: 安装前端依赖
+        run: npm ci
+
+      # 会执行 npm run tauri build（beforeBuildCommand 自动跑 npm run build），
+      # 生成 NSIS 安装包并上传到同名 tag 的 GitHub Release。
+      - name: 构建并发布
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: 'MyEditer v__VERSION__'
+          releaseBody: '见下方 Assets 下载 Windows 安装包（NSIS）。'
+          releaseDraft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          generateReleaseNotes: true
+          args: '--bundles nsis'

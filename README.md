@@ -4,15 +4,17 @@
 
 ## 功能
 
-- 左侧仅保留文件夹树（懒加载子目录，隐藏项跳过）
+- 左侧仅保留文件夹树（懒加载子目录，隐藏项跳过）；可拖动右侧分隔条调整宽度（160–600px），侧栏与主窗口间的 `‹` 箭头一键收起，收起后左边缘显示 `›` 箭头点击展开；宽度与折叠状态本地保存
 - CodeMirror 6 Markdown 编辑区
-- 右侧 markdown-it 实时预览（80ms 节流），默认开启，可在「视图 → 显示预览」勾选关闭
+- 右侧 markdown-it 实时预览（80ms 节流），默认开启，可在「视图 → 显示预览」勾选关闭；支持斜体 `*x*`、删除线 `~~x~~`、下划线 `<u>` / `<ins>`（仅白名单无属性标签，其余原始 HTML 仍转义）、GFM 待办事项 `- [ ]` / `- [x]`（点击预览复选框可直接切换并回写源码）
+- 图片直接显示：相对路径（基于当前文档目录）、Windows 绝对路径、`file://` 本地图片自动转为 `data:` URL 渲染；每次预览重渲染按文件修改时间校验缓存（图片文件变更后重新打开文档或编辑即刷新），缺失或非法格式显示可读提示；远程 `http(s)` 图片原样保留
+- 预览渲染风格可切换：GitHub 风格 / 简洁风格（后者标题无横线），持久化到设置；全体字号可在「设置 → 字号」选 12 / 14 / 16 / 18 px
 - 原生菜单：
   - 文件 → 新建（`Ctrl+N`）、打开（`Ctrl+O`）、打开文件夹（`Ctrl+Shift+O`）、关闭文件夹、关闭、保存（`Ctrl+S`）、另存为（`Ctrl+Shift+S`）、退出
   - 视图 → 显示预览（勾选切换当前会话）
-  - 设置 → 默认开启预览窗口（持久化并立即生效）、语言（中文 / English，菜单与界面即时切换）
-  - 帮助 → 关于（原生弹窗显示版本信息）
-- 保存统一通过「文件 → 保存」或 `Ctrl+S` / `Mod-s`，工具栏仅显示当前文件名与未保存圆点
+  - 设置 → 预览窗口（持久化并立即生效）、语言（中文 / English，菜单与界面即时切换）、渲染风格（GitHub 风格 / 简洁风格，持久化）、字号（12 / 14 / 16 / 18 px，全体字号，持久化）
+  - 帮助 → 关于（原生弹窗第一行显示产品与版本，第二行显示技术栈说明）
+- 保存统一通过「文件 → 保存」或 `Ctrl+S` / `Mod-s`；工具栏仅显示当前文件名与未保存圆点
 - 未保存时切换文件 / 新建 / 关闭 / 关闭文件夹会提示确认
 - 切换/关闭笔记根目录通过「文件 → 打开文件夹...」/「文件 → 关闭文件夹」
 
@@ -51,6 +53,26 @@ npm run tauri build
 npm run dev
 ```
 
+开发时若 Vite 出现坏缓存（页面空白、模块转换异常），一条命令终止旧进程、清缓存并强制重启：
+
+```bash
+npm run dev:clean
+```
+
+## GitHub CI / 发版
+
+- `.github/workflows/ci.yml`：push、PR（或手动触发）时在 `windows-latest` 上跑 `npm ci` → `npm run build` → `cargo check`，只检查编译是否正常，不发布任何东西。
+- `.github/workflows/release.yml`：推送 `v*` 标签时触发（`windows-latest`，`contents: write`）。先由 `scripts/set-version.mjs` 把 tag 版本号同步到 `package.json` / `package-lock.json` / `tauri.conf.json` / `Cargo.toml` / `Cargo.lock`（仅 CI 工作区临时改写，不提交），再用 `tauri-apps/tauri-action@v1` 构建 NSIS 安装包并发布到同名 tag 的正式 GitHub Release，release notes 由 GitHub 自动生成。
+
+发版操作：
+
+```bash
+git tag v0.1.2
+git push origin v0.1.2
+```
+
+tag 必须为严格 `v<semver>`（如 `v0.1.2` / `v0.1.2-beta.1` / `v1.0.0+build.1`，不允许前导零），含 `-` 的预发布版本自动标记为预发布。tag 推送只触发发版工作流，不会重复跑编译检查。
+
 ## 目录结构
 
 ```
@@ -58,6 +80,12 @@ src/                  前端 React 应用
   App.tsx             主界面：文件树 / 编辑器 / 预览
   App.css             布局与预览样式
   i18n.ts             中英文界面文案
+  markdown.ts         markdown-it 实例、安全下划线白名单、GFM 任务列表规则与待办回写
+  images.ts           本地图片解析、data URL 缓存与加载失败占位
+scripts/
+  dev-clean.mjs       一键终止旧 Vite、清缓存并以 --force 重启
+  set-version.mjs     发版时把 git tag 版本同步到 5 处版本字段
+.github/workflows/    ci.yml（编译检查）、release.yml（tag 发版）
 src-tauri/            Rust 后端
   src/lib.rs          tauri 命令、设置持久化、本地化原生菜单与关于弹窗
   capabilities/       权限配置

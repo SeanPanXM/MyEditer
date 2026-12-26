@@ -22,6 +22,8 @@ pub struct FileEntry {
 struct Settings {
     default_preview: bool,
     language: String,
+    render_style: String,
+    font_size: i32,
 }
 
 /// 下发给前端的完整视图状态：持久化设置 + 当前会话预览显隐。
@@ -30,14 +32,28 @@ struct Settings {
 struct SettingsView {
     default_preview: bool,
     language: String,
+    render_style: String,
+    font_size: i32,
     preview_visible: bool,
 }
+
+/// 本地图片解析结果：版本未变时 data_url 为 None，前端复用缓存避免重复编码。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ResolvedImage {
+    data_url: Option<String>,
+    version: u64,
+}
+
+const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
             default_preview: true,
             language: "zh".to_string(),
+            render_style: "github".to_string(),
+            font_size: 14,
         }
     }
 }
@@ -49,6 +65,12 @@ struct MenuHandles {
     default_preview: CheckMenuItem<Wry>,
     lang_zh: CheckMenuItem<Wry>,
     lang_en: CheckMenuItem<Wry>,
+    style_github: CheckMenuItem<Wry>,
+    style_clean: CheckMenuItem<Wry>,
+    font_12: CheckMenuItem<Wry>,
+    font_14: CheckMenuItem<Wry>,
+    font_16: CheckMenuItem<Wry>,
+    font_18: CheckMenuItem<Wry>,
 }
 
 #[derive(Clone)]
@@ -68,6 +90,8 @@ fn settings_view(state: &AppState) -> SettingsView {
     SettingsView {
         default_preview: s.default_preview,
         language: s.language.clone(),
+        render_style: s.render_style.clone(),
+        font_size: s.font_size,
         preview_visible: state.preview_visible.load(Ordering::SeqCst),
     }
 }
@@ -77,6 +101,21 @@ fn normalize_language(lang: &str) -> String {
         "en".to_string()
     } else {
         "zh".to_string()
+    }
+}
+
+fn normalize_render_style(style: &str) -> String {
+    if style == "clean" {
+        "clean".to_string()
+    } else {
+        "github".to_string()
+    }
+}
+
+fn normalize_font_size(size: i32) -> i32 {
+    match size {
+        12 | 14 | 16 | 18 => size,
+        _ => 14,
     }
 }
 
@@ -94,6 +133,8 @@ fn load_settings(app: &tauri::AppHandle) -> Settings {
         Ok(text) => match serde_json::from_str::<Settings>(&text) {
             Ok(mut s) => {
                 s.language = normalize_language(&s.language);
+                s.render_style = normalize_render_style(&s.render_style);
+                s.font_size = normalize_font_size(s.font_size);
                 s
             }
             Err(e) => {
@@ -137,6 +178,16 @@ fn sync_checks(state: &AppState) {
         let _ = handles.default_preview.set_checked(settings.default_preview);
         let _ = handles.lang_zh.set_checked(settings.language == "zh");
         let _ = handles.lang_en.set_checked(settings.language == "en");
+        let _ = handles
+            .style_github
+            .set_checked(settings.render_style == "github");
+        let _ = handles
+            .style_clean
+            .set_checked(settings.render_style == "clean");
+        let _ = handles.font_12.set_checked(settings.font_size == 12);
+        let _ = handles.font_14.set_checked(settings.font_size == 14);
+        let _ = handles.font_16.set_checked(settings.font_size == 16);
+        let _ = handles.font_18.set_checked(settings.font_size == 18);
     }
 }
 
@@ -157,6 +208,14 @@ struct Labels {
     language: &'static str,
     lang_zh: &'static str,
     lang_en: &'static str,
+    render_style: &'static str,
+    style_github: &'static str,
+    style_clean: &'static str,
+    font_size: &'static str,
+    font_12: &'static str,
+    font_14: &'static str,
+    font_16: &'static str,
+    font_18: &'static str,
     help: &'static str,
     about: &'static str,
     about_title: &'static str,
@@ -179,17 +238,25 @@ fn labels(lang: &str) -> Labels {
             view: "View",
             show_preview: "Show Preview",
             settings: "Settings",
-            default_preview: "Enable Preview by Default",
+            default_preview: "Preview Window",
             language: "Language",
             lang_zh: "中文 (Simplified Chinese)",
             lang_en: "English",
+            render_style: "Render Style",
+            style_github: "GitHub",
+            style_clean: "Clean",
+            font_size: "Font Size",
+            font_12: "12 px",
+            font_14: "14 px",
+            font_16: "16 px",
+            font_18: "18 px",
             help: "Help",
             about: "About",
             about_title: "About MyEditer",
             about_body: concat!(
                 "MyEditer v",
                 env!("CARGO_PKG_VERSION"),
-                " — A fast local Markdown editor built with Tauri 2, Rust, React and CodeMirror 6."
+                "\nA fast local Markdown editor built with Tauri 2, Rust, React and CodeMirror 6."
             ),
             ok: "OK",
         }
@@ -207,17 +274,25 @@ fn labels(lang: &str) -> Labels {
             view: "视图",
             show_preview: "显示预览",
             settings: "设置",
-            default_preview: "默认开启预览窗口",
+            default_preview: "预览窗口",
             language: "语言",
             lang_zh: "中文（简体）",
             lang_en: "English",
+            render_style: "渲染风格",
+            style_github: "GitHub 风格",
+            style_clean: "简洁风格",
+            font_size: "字号",
+            font_12: "12 px",
+            font_14: "14 px",
+            font_16: "16 px",
+            font_18: "18 px",
             help: "帮助",
             about: "关于",
             about_title: "关于 MyEditer",
             about_body: concat!(
                 "MyEditer v",
                 env!("CARGO_PKG_VERSION"),
-                " — 基于 Tauri 2、Rust、React 与 CodeMirror 6 的本地轻量 Markdown 编辑器。"
+                "\n基于 Tauri 2、Rust、React 与 CodeMirror 6 的本地轻量 Markdown 编辑器。"
             ),
             ok: "确定",
         }
@@ -287,10 +362,42 @@ fn build_menu(
     let language_menu = SubmenuBuilder::new(app, l.language)
         .items(&[&lang_zh, &lang_en])
         .build()?;
+    let style_github = CheckMenuItemBuilder::new(l.style_github)
+        .id("style_github")
+        .checked(settings.render_style == "github")
+        .build(app)?;
+    let style_clean = CheckMenuItemBuilder::new(l.style_clean)
+        .id("style_clean")
+        .checked(settings.render_style == "clean")
+        .build(app)?;
+    let render_style_menu = SubmenuBuilder::new(app, l.render_style)
+        .items(&[&style_github, &style_clean])
+        .build()?;
+    let font_12 = CheckMenuItemBuilder::new(l.font_12)
+        .id("font_12")
+        .checked(settings.font_size == 12)
+        .build(app)?;
+    let font_14 = CheckMenuItemBuilder::new(l.font_14)
+        .id("font_14")
+        .checked(settings.font_size == 14)
+        .build(app)?;
+    let font_16 = CheckMenuItemBuilder::new(l.font_16)
+        .id("font_16")
+        .checked(settings.font_size == 16)
+        .build(app)?;
+    let font_18 = CheckMenuItemBuilder::new(l.font_18)
+        .id("font_18")
+        .checked(settings.font_size == 18)
+        .build(app)?;
+    let font_size_menu = SubmenuBuilder::new(app, l.font_size)
+        .items(&[&font_12, &font_14, &font_16, &font_18])
+        .build()?;
     let settings_menu = SubmenuBuilder::new(app, l.settings)
         .item(&default_preview)
         .separator()
         .item(&language_menu)
+        .item(&render_style_menu)
+        .item(&font_size_menu)
         .build()?;
 
     let about_item = MenuItemBuilder::with_id("about", l.about).build(app)?;
@@ -308,6 +415,12 @@ fn build_menu(
         default_preview,
         lang_zh,
         lang_en,
+        style_github,
+        style_clean,
+        font_12,
+        font_14,
+        font_16,
+        font_18,
     })
 }
 
@@ -362,6 +475,40 @@ fn register_menu_events(app: &tauri::AppHandle, state: Arc<AppState>) {
                             }
                         }
                         Err(e) => eprintln!("构建本地化菜单失败: {e}"),
+                    }
+                }
+                sync_checks(&state);
+                let _ = app.emit("settings-changed", settings_view(&state));
+            }
+            "style_github" | "style_clean" => {
+                let style = if id == "style_clean" { "clean" } else { "github" };
+                {
+                    let mut s = lock(&state.settings);
+                    if s.render_style != style {
+                        s.render_style = style.to_string();
+                        if let Err(e) = save_settings(app, &s) {
+                            eprintln!("保存设置失败: {e}");
+                        }
+                    }
+                }
+                // 文案不变无需重建菜单，但 muda 会预翻转勾选项，统一回写后再广播。
+                sync_checks(&state);
+                let _ = app.emit("settings-changed", settings_view(&state));
+            }
+            "font_12" | "font_14" | "font_16" | "font_18" => {
+                let size = match id {
+                    "font_12" => 12,
+                    "font_16" => 16,
+                    "font_18" => 18,
+                    _ => 14,
+                };
+                {
+                    let mut s = lock(&state.settings);
+                    if s.font_size != size {
+                        s.font_size = size;
+                        if let Err(e) = save_settings(app, &s) {
+                            eprintln!("保存设置失败: {e}");
+                        }
                     }
                 }
                 sync_checks(&state);
@@ -442,6 +589,130 @@ fn read_file(path: String) -> Result<String, String> {
     Ok(text)
 }
 
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// 解码 Markdown 链接中由 markdown-it 编码的 %XX（如空格 %20）。
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(h), Some(l)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+                out.push((h << 4) | l);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| s.to_string())
+}
+
+fn normalize_path(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            c => out.push(c.as_os_str()),
+        }
+    }
+    out
+}
+
+fn image_mime(ext: &str) -> Option<&'static str> {
+    match ext.to_ascii_lowercase().as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        "bmp" => Some("image/bmp"),
+        "svg" => Some("image/svg+xml"),
+        "ico" => Some("image/x-icon"),
+        "avif" => Some("image/avif"),
+        _ => None,
+    }
+}
+
+/// 把 Markdown 中的本地图片路径解析为 WebView 可直接显示的 data URL。
+/// 相对路径基于当前文档所在目录（无文档时基于根目录），支持 Windows 绝对路径与 file:// URL。
+#[tauri::command]
+fn resolve_image(
+    src: String,
+    base_dir: String,
+    cached_version: Option<u64>,
+) -> Result<ResolvedImage, String> {
+    let raw = if let Some(rest) = src.strip_prefix("file://") {
+        let rest = rest.strip_prefix("localhost/").unwrap_or(rest);
+        let decoded = percent_decode(rest);
+        #[cfg(windows)]
+        let decoded = decoded.trim_start_matches('/').to_string();
+        decoded
+    } else {
+        percent_decode(&src)
+    };
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Err("图片路径为空".to_string());
+    }
+
+    let candidate = Path::new(raw);
+    let full = if candidate.is_absolute() {
+        candidate.to_path_buf()
+    } else {
+        let base = if base_dir.is_empty() {
+            std::env::current_dir().map_err(|e| format!("获取当前目录失败: {e}"))?
+        } else {
+            PathBuf::from(&base_dir)
+        };
+        base.join(candidate)
+    };
+    let path = normalize_path(&full);
+    let meta = fs::metadata(&path).map_err(|_| format!("图片不存在: {}", path.display()))?;
+    if !meta.is_file() {
+        return Err(format!("不是图片文件: {}", path.display()));
+    }
+    let version = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    if version != 0 && cached_version == Some(version) {
+        return Ok(ResolvedImage {
+            data_url: None,
+            version,
+        });
+    }
+    if meta.len() > MAX_IMAGE_BYTES {
+        return Err(format!("图片超过 10 MB 限制: {}", path.display()));
+    }
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    let mime = image_mime(ext).ok_or_else(|| format!("不支持的图片格式: .{ext}"))?;
+    let bytes = fs::read(&path).map_err(|e| format!("读取图片失败: {e}"))?;
+    use base64::Engine;
+    let data_url = format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(&bytes)
+    );
+    Ok(ResolvedImage {
+        data_url: Some(data_url),
+        version,
+    })
+}
+
 #[tauri::command]
 fn write_file(path: String, content: String) -> Result<(), String> {
     fs::write(&path, content).map_err(|e| e.to_string())
@@ -513,7 +784,8 @@ pub fn run() {
             get_settings,
             pick_folder,
             pick_file,
-            save_file_dialog
+            save_file_dialog,
+            resolve_image
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
