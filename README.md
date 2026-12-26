@@ -62,7 +62,7 @@ npm run dev:clean
 ## GitHub CI / 发版
 
 - `.github/workflows/ci.yml`：push、PR（或手动触发）时在 `windows-latest` 上跑 `npm ci` → `npm run build` → `cargo check`，只检查编译是否正常，不发布任何东西。
-- `.github/workflows/release.yml`：推送 `v*` 标签时触发（`windows-latest`，`contents: write`）。先由 `scripts/set-version.mjs` 把 tag 版本号同步到 `package.json` / `package-lock.json` / `tauri.conf.json` / `Cargo.toml` / `Cargo.lock`（仅 CI 工作区临时改写，不提交），再用 `tauri-apps/tauri-action@v1` 构建 NSIS 安装包并发布到同名 tag 的正式 GitHub Release，release notes 由 GitHub 自动生成。
+- `.github/workflows/release.yml`：推送 `v*` 标签时触发（`windows-latest`，`contents: write`）。先由 `scripts/set-version.mjs` 把 tag 版本号同步到 `package.json` / `package-lock.json` / `tauri.conf.json` / `Cargo.toml` / `Cargo.lock`（仅 CI 工作区临时改写，不提交），再用 `tauri-apps/tauri-action@v1` 构建 NSIS 安装包并发布到同名 tag 的正式 GitHub Release（release notes 由 GitHub 自动生成）；最后用 runner 自带的 GitHub CLI 把编译产物 `src-tauri/target/release/myediter.exe` 以 `MyEditer_<version>_x64-portable.exe` 追加上传到同一 Release。每个 Release 因此同时提供 **NSIS 安装包**与**免安装可执行文件**（后者需系统已装 WebView2 Runtime）。
 
 发版操作：
 

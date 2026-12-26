@@ -213,7 +213,7 @@ Rust 是预览与设置勾选状态的唯一数据源：`AppState`（`Arc<Mutex<
 | 工作流 | 触发 | 运行器 / 权限 | 行为 |
 | --- | --- | --- | --- |
 | `.github/workflows/ci.yml` | `push`（任意分支）、`pull_request`、`workflow_dispatch` | `windows-latest` / `contents: read` | `actions/setup-node@v4` + `dtolnay/rust-toolchain@stable` + `swatinem/rust-cache@v2`，依次 `npm ci`、`npm run build`（tsc + vite build）、`cargo check --manifest-path src-tauri/Cargo.toml`；只检查编译，不发版 |
-| `.github/workflows/release.yml` | `push` 到 `v*` 标签 | `windows-latest` / `contents: write` | 先 `node scripts/set-version.mjs "${{ github.ref_name }}"` 同步版本，再 `npm ci`，最后 `tauri-apps/tauri-action@v1` 以 `args: '--bundles nsis'` 构建并以同名 tag 建正式 Release（`generateReleaseNotes: true`，tag 名含 `-` 的预发布版本自动设 `prerelease`） |
+| `.github/workflows/release.yml` | `push` 到 `v*` 标签 | `windows-latest` / `contents: write` | 先经 `env: TAG` 传入 tag 并 `node scripts/set-version.mjs "$TAG"` 同步版本，再 `npm ci`，`tauri-apps/tauri-action@v1` 以 `args: '--bundles nsis'` 构建并以同名 tag 建正式 Release（`generateReleaseNotes: true`，tag 名含 `-` 的预发布版本自动设 `prerelease`）；最后用 runner 预装的 GitHub CLI 把裸编译产物 `src-tauri/target/release/myediter.exe` 重命名为 `MyEditer_<version>_x64-portable.exe` 追加上传（`gh release upload "$TAG" "$asset" --clobber`），每个 Release 同时含 NSIS 安装包与免安装 exe |
 
 `scripts/set-version.mjs` 是版本号唯一写入点：tag 必须为严格 `v<semver>`（如 `v0.1.2`、`v0.1.2-beta.1`、`v1.0.0+build.1`，拒绝前导零与空预发布段），同步 `package.json`、`package-lock.json`（含 `packages[""].version`）、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`（仅 `[package]` 段）、`src-tauri/Cargo.lock`（`myediter` 包），非法 tag 非零退出；写入采用临时文件 + 替换并保留原文件行尾，CI 内临时改写不提交回仓库。tag 名通过 `env: TAG` 传给脚本而非直接插值进 `run`，避免 git tag 中的 shell 元字符造成命令注入。
 
@@ -282,7 +282,7 @@ Rust 是预览与设置勾选状态的唯一数据源：`AppState`（`Arc<Mutex<
 | A25 | 下划线 `<u>` / `<ins>` | 预览显示下划线且标签内部 Markdown 生效；`<script>` 与带属性标签仍被转义 |
 | A26 | 图片直接显示 | 相对路径、Windows 绝对路径与 `file://` 本地图片在预览中直接显示；缺失图片显示可读错误提示，图片文件变更后重新打开文档或编辑时按 mtime 刷新 |
 | A27 | GitHub CI 编译检查 | `.github/workflows/ci.yml` 在 push / PR 触发，`npm ci`、`npm run build`、`cargo check` 三步全绿；tag 推送不触发该工作流 |
-| A28 | tag 自动发版 | `.github/workflows/release.yml` 在 `v*` tag 推送触发；版本号由 tag 同步到 5 处字段，构建 NSIS 安装包并发布到同名 tag 的正式 GitHub Release（自动生成 release notes） |
+| A28 | tag 自动发版 | `.github/workflows/release.yml` 在 `v*` tag 推送触发；版本号由 tag 同步到 5 处字段，构建 NSIS 安装包并发布到同名 tag 的正式 GitHub Release（自动生成 release notes），同时追加上传免安装 `MyEditer_<version>_x64-portable.exe` |
 | A10 | 构建 | `cargo check`、`npm run build`、`npm run tauri dev` 均通过，应用无 AppHang |
 
 ---
@@ -362,3 +362,11 @@ Rust 是预览与设置勾选状态的唯一数据源：`AppState`（`Arc<Mutex<
   - `set-version.mjs` 换严格 semver 正则（拒绝 `v01.2.3`、`v1.0.0-.`，接受 `v1.0.0+build.1`），`writeJson` 保留 CRLF 行尾与末尾换行（3 个 JSON 文件 CRLF 计数不变、无 BOM）；含 `+build.1` 时 `cargo check` 仍通过。
   - 台账验收项与实际命令对齐（`npm ci`，非 `--ignore-scripts`），检查器「变更单 6，已闭 6，未闭 0」。
   - 可回放证据命令 `%TEMP%\ci_evidence.mjs`：连跑两次均 `PASS 6/FAIL 0`（set-version 语法、TypeScript、前端构建、2 个 workflow 结构、注入防护）。
+- **Release 追加 Windows 可执行文件验收（2026-12-26 13:45）**：
+  - 根因核对：`tauri-action` 只上传 bundle 产物，`--bundles nsis` 下仅有 NSIS 安装包；编译出的裸 `src-tauri/target/release/myediter.exe` 不在 bundle 目录，本地实测该文件存在（4.8 MB）。
+  - `windows-latest` 镜像清单确认预装 GitHub CLI 2.107.0 与 Bash 5.3.20；官方 `gh release upload <tag> <files> --clobber` 语法核对通过。
+  - `release.yml` 新增第 8 步（`shell: bash`，`env: GH_TOKEN / TAG`，`run` 内无 `${{ }}` 插值）：先校验 exe 存在，再 `cp` 为 `MyEditer_<version>_x64-portable.exe`，最后 `gh release upload "$TAG" "$asset" --clobber`；`releaseBody` 同步补充免安装 exe 说明。
+  - 假 `gh` 本地模拟：产物缺失 → 打印 `::error::` 且退出码 1、不调用 gh；正常 → `release upload v0.1.2-beta.1 MyEditer_0.1.2-beta.1_x64-portable.exe --clobber`、资产内容与原 exe 逐字节一致。
+  - 可回放证据命令 `%TEMP%\ci_evidence.mjs` 扩到 8 项，带/不带 YAML 解析器共跑三次均 `PASS 8/FAIL 0`；`npm ci`（0 漏洞）、`npm run build`、`cargo check` 复跑无回归；`ci.yml` 未改。
+  - 说明：仍未真实 push，实际 Release 资产需在推送 `v*` tag 后到 Actions 页面确认。
+- **独立审查后回归（2026-12-26 13:50）**：审查结论「可验收」，无必须修；3 条建议修全部落实：4.4 表格的 `set-version.mjs` 调用改为 `env: TAG` + `"$TAG"` 表述（消除与注入防护说明的矛盾）、台账验收项措辞改为「步骤 7→8、核心 inputs 不变」并勾选、台账回填结果/审查/结论。另补记 `--clobber` 风险（先删同名资产，上传失败会丢原资产，仅重跑同名 tag 触发且可再次重跑补传）。台账检查器「变更单 7，已闭 7，未闭 0」，证据脚本 `PASS 8/FAIL 0`。

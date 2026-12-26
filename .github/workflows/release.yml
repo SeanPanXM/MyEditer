@@ -50,8 +50,28 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: 'MyEditer v__VERSION__'
-          releaseBody: '见下方 Assets 下载 Windows 安装包（NSIS）。'
+          releaseBody: '见下方 Assets 下载 Windows 安装包（NSIS）或免安装可执行文件（portable exe）。'
           releaseDraft: false
           prerelease: ${{ contains(github.ref_name, '-') }}
           generateReleaseNotes: true
           args: '--bundles nsis'
+
+      # tauri-action 只上传 bundle 产物（NSIS 安装包），编译出的裸 exe 不在其中。
+      # 用 runner 自带的 gh CLI 追加上传，不改动已生成的 Release 名称与 release notes。
+      - name: 附加 Windows 可执行文件
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          exe="src-tauri/target/release/myediter.exe"
+          if [ ! -f "$exe" ]; then
+            echo "::error::未找到构建产物 $exe"
+            exit 1
+          fi
+          version="${TAG#v}"
+          asset="MyEditer_${version}_x64-portable.exe"
+          cp "$exe" "$asset"
+          gh release upload "$TAG" "$asset" --clobber
+          echo "已上传 $asset ($(wc -c < "$asset") bytes)"
