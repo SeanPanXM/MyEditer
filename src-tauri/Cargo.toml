@@ -1,6 +1,6 @@
 [package]
 name = "myediter"
-version = "0.1.0"
+version = "0.2.0"
 description = "A fast local Markdown editor"
 authors = ["lixia"]
 edition = "2024"

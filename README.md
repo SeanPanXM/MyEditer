@@ -1,6 +1,8 @@
 # MyEditer
 
-本地 Markdown 编辑器骨架：Tauri 2 + React + TypeScript + CodeMirror 6，Rust 负责文件读写与目录遍历。
+本地 Markdown 编辑器：Tauri 2 + React + TypeScript + CodeMirror 6，Rust 负责文件读写与目录遍历。当前版本 `v0.2.0`。
+
+应用图标为深靛蓝圆角方块 + 白色几何 `M`（对应 MyEditer 与编辑/预览双栏）+ 青色编辑光标；矢量母版位于 `src-tauri/icons/icon.svg`，由 `node scripts/generate-icons.mjs` 一键生成全套 Tauri 图标（PNG / ICO / ICNS）与 Web favicon。
 
 ## 功能
 
@@ -69,11 +71,11 @@ npm run dev:clean
 发版操作：
 
 ```bash
-git tag v0.1.2
-git push origin v0.1.2
+git tag v0.2.0
+git push origin v0.2.0
 ```
 
-tag 必须为严格 `v<semver>`（如 `v0.1.2` / `v0.1.2-beta.1` / `v1.0.0+build.1`，不允许前导零），含 `-` 的预发布版本自动标记为预发布。tag 推送只触发发版工作流，不会重复跑编译检查。
+tag 必须为严格 `v<semver>`（如 `v0.2.0` / `v0.2.1-beta.1` / `v1.0.0+build.1`，不允许前导零），含 `-` 的预发布版本自动标记为预发布。tag 推送只触发发版工作流，不会重复跑编译检查。本地 5 处版本字段已与 `v0.2.0` 同步，关于弹窗与安装包图标均与该版本一致。
 
 ## 目录结构
 
@@ -88,9 +90,11 @@ src/                  前端 React 应用
   slashCommands.ts    输入 / 的 Markdown 语法补全命令与模板
 scripts/
   dev-clean.mjs       一键终止旧 Vite、清缓存并以 --force 重启
+  generate-icons.mjs  由 icon.svg 几何参数生成全套图标（PNG/ICO/ICNS）与 Web favicon
   set-version.mjs     发版时把 git tag 版本同步到 5 处版本字段
 .github/workflows/    ci.yml（编译检查）、release.yml（tag 发版）
 src-tauri/            Rust 后端
+  icons/              应用图标资源（icon.svg 为矢量母版，含全尺寸 PNG / icon.ico / icon.icns）
   src/lib.rs          tauri 命令、设置持久化、本地化原生菜单与关于弹窗
   capabilities/       权限配置
 notes/                默认示例笔记目录

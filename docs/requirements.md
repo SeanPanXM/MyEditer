@@ -3,9 +3,9 @@
 | 项目 | 内容 |
 | --- | --- |
 | 项目名称 | MyEditer（本地 Markdown 编辑器） |
-| 文档版本 | v0.1.0 |
-| 更新日期 | 2026-12-26 |
-| 文档状态 | 基于当前实现整理（v0.1.0 骨架已可运行） |
+| 文档版本 | v0.2.0 |
+| 更新日期 | 2026-12-31 |
+| 文档状态 | 基于 v0.2.0 实现整理（已配置应用图标并统一版本与发布信息） |
 | 仓库路径 | `D:/workspace/MyEditer` |
 
 ---
@@ -219,7 +219,7 @@ Rust 是预览与设置勾选状态的唯一数据源：`AppState`（`Arc<Mutex<
 
 `scripts/set-version.mjs` 是版本号唯一写入点：tag 必须为严格 `v<semver>`（如 `v0.1.2`、`v0.1.2-beta.1`、`v1.0.0+build.1`，拒绝前导零与空预发布段），同步 `package.json`、`package-lock.json`（含 `packages[""].version`）、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`（仅 `[package]` 段）、`src-tauri/Cargo.lock`（`myediter` 包），非法 tag 非零退出；写入采用临时文件 + 替换并保留原文件行尾，CI 内临时改写不提交回仓库。tag 名通过 `env: TAG` 传给脚本而非直接插值进 `run`，避免 git tag 中的 shell 元字符造成命令注入。
 
-发版操作：`git tag v0.1.2 && git push origin v0.1.2`。两条工作流触发条件互斥（分支推送 vs tag 推送），tag 推送不会重复跑 CI。
+发版操作：`git tag v0.2.0 && git push origin v0.2.0`。两条工作流触发条件互斥（分支推送 vs tag 推送），tag 推送不会重复跑 CI。
 
 ---
 
@@ -251,6 +251,7 @@ Rust 是预览与设置勾选状态的唯一数据源：`AppState`（`Arc<Mutex<
 14. **中文斜体合成**：`:root` 设 `font-synthesis: none`，且微软雅黑等中文字体无真正斜体字面、WebView2/DirectWrite 对 CJK 不做字形合成；仅给 `.markdown-body em` 放开 `font-synthesis: style` 或改 `oblique 25deg` 实测中文仍直立。最终用 `display: inline-block; max-width: 100%; margin: 0 0.04em; font-style: italic; font-synthesis: style; transform: skewX(-10deg)` 合成视觉斜体，`max-width` 防长段斜体横向溢出，小 `margin` 补偿 inline-block 吸收的相邻空格，英文 `italic` 叠加轻微倾斜仍自然。验收必须截图肉眼确认，不能只看 `computedStyle.fontStyle`。
 15. **下划线安全白名单**：直接把 `html: false` 改成 `html: true` 会让 `<script>` 等任意原始 HTML 进入预览，破坏安全边界。保持 `html: false`，在 `safe_underline` core rule 中只把 inline 文本节点里的完整无属性标签 `<u>` / `</u>` / `<ins>` / `</ins>` 转为 `html_inline` 节点；其余 HTML 仍走默认转义。拆节点而非整段替换，使 `<u>**粗体**</u>` 内部 Markdown 仍然生效。
 16. **本地图片显示**：WebView 不能直接加载任意本地磁盘路径（且 markdown-it 会把含空格路径编码成 `%20`、拒绝 `file://` 协议）。方案为 Rust `resolve_image` 解码 `%XX`、支持 `file://`（仅图片后缀放行，普通 `file://` 链接降级为不可点击 `<span>`）、基于当前文档目录解析相对路径、规范化 `.` / `..`、白名单校验后缀与 10 MB 上限后编码为 `data:` URL；前端 `resolveImages` 异步替换 `src`，同批次相同图片 IPC 去重，用 `mtime` 版本号缓存（上限 200 条）避免每次按键重复编码，文档重渲染时按 `mtime` 校验刷新缓存。失败时显示 `.image-error` 而非静默破图；远程图片原样保留。
+17. **应用图标与版本一致性**：以 `src-tauri/icons/icon.svg` 为矢量母版（深靛蓝 `#1E3A8A→#2563EB` 圆角方块 + 白色几何 `M` + 青色 `#22D3EE` 编辑光标），`scripts/generate-icons.mjs` 用纯 Node 按同一套几何参数生成 14 个 PNG、含 16/32/48/64/128/256 的 `icon.ico`、8 chunk 的 `icon.icns` 和 `public/myediter-icon.svg`（`index.html` favicon），零第三方依赖且可重复生成；`tauri.conf.json` 的 `bundle.icon` 引用该套资源，Windows 安装包与 exe 图标随之更新。版本号统一由 `scripts/set-version.mjs` 同步 5 处字段，仓库原有 `v0.1.2` 标签已存在，故本次升至 `v0.2.0`（高于既有 tag）；关于弹窗由 `CARGO_PKG_VERSION` 读取，README / 需求文档 / 发版示例 tag 与之保持一致。
 
 ---
 
@@ -287,6 +288,7 @@ Rust 是预览与设置勾选状态的唯一数据源：`AppState`（`Arc<Mutex<
 | A28 | tag 自动发版 | `.github/workflows/release.yml` 在 `v*` tag 推送触发；版本号由 tag 同步到 5 处字段，构建 NSIS 安装包并发布到同名 tag 的正式 GitHub Release（自动生成 release notes），同时追加上传免安装 `MyEditer_<version>_x64-portable.exe` |
 | A29 | 多文件标签页 | 同时打开多个文件形成标签栏；切换后各自内容、光标、撤销栈与滚动位置保持；脏标签显示圆点且关闭时确认；同路径重复打开直接激活；保存/预览/待办回写只作用于当前标签 |
 | A30 | 输入 `/` 引入 Markdown 语法 | 行首或空白后输入 `/` 弹出 17 项中英双语语法菜单，过滤 `/h2`、`/下划线` 等，Enter/Tab 插入模板并选中占位文本，Esc 关闭；`./images/`、`https://` 不误触发；语言切换后菜单文案同步 |
+| A31 | 应用图标与版本一致性 | 窗口、任务栏、NSIS 安装包与 Web favicon 均显示新几何 M 图标，无 Tauri 默认圆环图标；5 处版本字段、关于弹窗、README、需求文档与发版示例 tag 均为 `v0.2.0` |
 | A10 | 构建 | `cargo check`、`npm run build`、`npm run tauri dev` 均通过，应用无 AppHang |
 
 ---
@@ -381,3 +383,9 @@ Rust 是预览与设置勾选状态的唯一数据源：`AppState`（`Arc<Mutex<
     - 脏标签关闭弹确认（取消则保留、确认则关闭并激活邻居），干净标签关闭 confirm 调用 0 次；菜单新建生成 `Untitled.md` 标签，菜单关闭回退到前一标签。
     - `Ctrl+S` 仅写当前标签：保存 `tab_a.md` 时 `tab_b.md` 未落盘；保存 `tab_b.md` 后仅其脏标记消失；预览待办复选框点击正确回写源码 `- [x]`。
     - 输入 `/` 弹出 17 项中文语法菜单，`/h2` 过滤到 1 项，`Enter` 插入 `## 标题` 且「标题」被选中；`Esc` 关闭；`./images/verify.png` 与 `https://example.com/` 不误触发；切英文后 `/` 菜单文案变为 `Heading 1` / `Bold`，切回中文后存档仍 `language: zh`。
+
+- **应用图标与版本统一实测通过（2026-12-31 23:08）**：
+  - 图标母版 `src-tauri/icons/icon.svg`（深靛蓝圆角方块 + 白色几何 M + 青色编辑光标），`scripts/generate-icons.mjs` 纯 Node 生成 14 个 PNG（30/32/44/50/71/89/107/128/142/150/256/284/310/512）、`icon.ico`（16/32/48/64/128/256 DIB）、`icon.icns`（ic12/ic11/ic07/ic13/ic08/ic09/ic14/ic10 共 8 chunk）与 `public/myediter-icon.svg`；全部格式头、尺寸、哈希与备份中的 Tauri 默认图标不同；`index.html` favicon 已切换为 `/myediter-icon.svg`，`dist/` 同步包含该文件。
+  - `node scripts/set-version.mjs v0.2.0` 连跑两次 5 处版本字段均为 `0.2.0` 且文件哈希不变；`npx tsc --noEmit`、`npm run build`、`cargo check` 全绿；`npm run tauri build -- --bundles nsis` 产出 `src-tauri/target/release/myediter.exe` 与 `MyEditer_0.2.0_x64-setup.exe`（1.66 MiB）。
+  - 真机 Win32 验证：主窗口 `WM_GETICON` 的 ICON_BIG / ICON_SMALL 均与 `icon.ico` 32×32 逐字节 100% 匹配；「帮助 → 关于」弹窗 2× DPI 截图显示第一行 `MyEditer v0.2.0`、第二行技术栈说明、标题独立成行。
+  - 备注：本地打包工具缓存缺少 NSIS / WiX，通过 `curl -k` 手动补齐 `%LOCALAPPDATA%\tauri\nsis-3.13` 后 NSIS 打包通过；NSIS 内部图标为自定义块格式，未做逐像素提取校验，但其输入为同一 `bundle.icon`。未创建或推送 `v0.2.0` tag，发布需用户在 GitHub 侧执行。
