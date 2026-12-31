@@ -141,27 +141,69 @@ button {
   flex-direction: column;
 }
 
-.toolbar {
-  height: 48px;
-  flex: 0 0 48px;
+.tab-bar {
+  height: 40px;
+  flex: 0 0 40px;
   display: flex;
-  align-items: center;
-  padding: 0 16px;
+  align-items: stretch;
+  background: #f6f8fa;
   border-bottom: 1px solid #e5e7eb;
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 
-.file-title {
-  font-weight: 500;
+.tab {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  flex: 0 0 auto;
+  max-width: 220px;
+  padding: 0 8px 0 14px;
+  border-right: 1px solid #e5e7eb;
+  color: #57606a;
+  font-size: 0.9rem;
+  cursor: pointer;
+  user-select: none;
 }
 
-.dirty-dot {
+.tab.active {
+  background: #ffffff;
+  color: #1f2328;
+  box-shadow: inset 0 -2px 0 #1f6feb;
+}
+
+.tab:hover:not(.active) {
+  background: #eef1f5;
+}
+
+.tab-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tab-dirty {
   width: 7px;
   height: 7px;
+  flex: 0 0 7px;
   border-radius: 50%;
   background: #d29922;
+}
+
+.tab-close {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: #8b949e;
+  padding: 0 3px;
+  line-height: 1;
+  font-size: 1.05rem;
+  border-radius: 4px;
+}
+
+.tab-close:hover {
+  background: #d0d7de;
+  color: #1f2328;
 }
 
 .error-bar {
@@ -199,6 +241,41 @@ button {
 
 .editor-host .cm-editor.cm-focused {
   outline: none;
+}
+
+/* 输入 / 引入 Markdown 语法的补全弹窗 */
+.cm-tooltip-autocomplete {
+  background: #ffffff;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(31, 35, 40, 0.12);
+  font-family: inherit;
+  font-size: 0.9rem;
+  overflow: hidden;
+}
+
+.cm-tooltip-autocomplete ul {
+  font-family: inherit;
+  max-height: 260px;
+}
+
+.cm-tooltip-autocomplete ul li {
+  padding: 4px 10px;
+}
+
+.cm-tooltip-autocomplete ul li[aria-selected] {
+  background: #dce8ff;
+  color: #1f6feb;
+}
+
+.cm-tooltip-autocomplete .cm-completionLabel {
+  font-weight: 500;
+}
+
+.cm-tooltip-autocomplete .cm-completionDetail {
+  margin-left: 12px;
+  color: #8b949e;
+  font-size: 0.85rem;
 }
 
 .empty {

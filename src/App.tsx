@@ -11,6 +11,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
+import {
+  acceptCompletion,
+  autocompletion,
+  currentCompletions,
+} from "@codemirror/autocomplete";
 import { basicSetup } from "codemirror";
 import { markdown } from "@codemirror/lang-markdown";
 import {
@@ -19,7 +24,23 @@ import {
   type TextChange,
 } from "./markdown";
 import { getMessages, type Lang, type RenderStyle, type Settings } from "./i18n";
-import { dirname, resolveImages } from "./images";
+import { resolveImages } from "./images";
+import { slashCompletionSource } from "./slashCommands";
+import {
+  activateTab,
+  activeTabOf,
+  closeTab,
+  createTabsState,
+  findTabByPath,
+  isDirty,
+  newTab,
+  openTab,
+  renameTab,
+  setTabSaved,
+  tabImageBaseDir,
+  updateTabContent,
+  type TabsState,
+} from "./tabs";
 import "./App.css";
 
 const SIDEBAR_MIN = 160;
@@ -104,67 +125,122 @@ function TreeNode({
 
 interface MarkdownEditorHandle {
   applyChange: (change: TextChange) => void;
+  saveState: (id: string) => void;
+  loadState: (id: string, doc: string) => void;
+  removeState: (id: string) => void;
+  pruneStates: (keepIds: Set<string>) => void;
 }
 
 const MarkdownEditor = forwardRef<
   MarkdownEditorHandle,
   {
     initialValue: string;
+    lang: Lang;
     onChange: (value: string) => void;
     onSave: () => void;
   }
->(function MarkdownEditor({ initialValue, onChange, onSave }, ref) {
+>(function MarkdownEditor({ initialValue, lang, onChange, onSave }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
+  const statesRef = useRef(new Map<string, EditorState>());
+  const scrollRef = useRef(new Map<string, number>());
   const onChangeRef = useRef(onChange);
   const onSaveRef = useRef(onSave);
+  const langRef = useRef(lang);
   onChangeRef.current = onChange;
   onSaveRef.current = onSave;
+  langRef.current = lang;
+
+  const makeState = useCallback(
+    (doc: string) =>
+      EditorState.create({
+        doc,
+        extensions: [
+          basicSetup,
+          markdown(),
+          autocompletion({
+            override: [slashCompletionSource(langRef)],
+            activateOnTypingDelay: 60,
+            icons: false,
+          }),
+          EditorView.updateListener.of((update) => {
+            if (update.docChanged) {
+              onChangeRef.current(update.state.doc.toString());
+            }
+          }),
+          keymap.of([
+            {
+              key: "Mod-s",
+              preventDefault: true,
+              run: () => {
+                onSaveRef.current();
+                return true;
+              },
+            },
+            {
+              // 仅在补全弹窗打开时由 Tab 接受补全，否则交回默认缩进行为。
+              key: "Tab",
+              run: (view) =>
+                currentCompletions(view.state).length > 0
+                  ? acceptCompletion(view)
+                  : false,
+            },
+          ]),
+          EditorView.theme({
+            "&": { height: "100%", fontSize: "1rem" },
+            ".cm-scroller": {
+              fontFamily: "ui-monospace, SFMono-Regular, Consolas, monospace",
+              lineHeight: "1.7",
+            },
+          }),
+        ],
+      }),
+    [],
+  );
 
   useImperativeHandle(ref, () => ({
     applyChange(change) {
       viewRef.current?.dispatch({ changes: change });
     },
-  }), []);
+    saveState(id) {
+      const view = viewRef.current;
+      if (!view) return;
+      statesRef.current.set(id, view.state);
+      scrollRef.current.set(id, view.scrollDOM.scrollTop);
+    },
+    loadState(id, doc) {
+      const view = viewRef.current;
+      if (!view) return;
+      // 每个标签缓存完整 EditorState，保留光标、选区与撤销栈；滚动位置单独恢复。
+      view.setState(statesRef.current.get(id) ?? makeState(doc));
+      const top = scrollRef.current.get(id) ?? 0;
+      requestAnimationFrame(() => {
+        if (viewRef.current) viewRef.current.scrollDOM.scrollTop = top;
+      });
+    },
+    removeState(id) {
+      statesRef.current.delete(id);
+      scrollRef.current.delete(id);
+    },
+    pruneStates(keepIds) {
+      for (const id of statesRef.current.keys()) {
+        if (!keepIds.has(id)) statesRef.current.delete(id);
+      }
+      for (const id of scrollRef.current.keys()) {
+        if (!keepIds.has(id)) scrollRef.current.delete(id);
+      }
+    },
+  }), [makeState]);
 
   useEffect(() => {
     if (!host.current) return;
-    const state = EditorState.create({
-      doc: initialValue,
-      extensions: [
-        basicSetup,
-        markdown(),
-        EditorView.updateListener.of((update) => {
-          if (update.docChanged) {
-            onChangeRef.current(update.state.doc.toString());
-          }
-        }),
-        keymap.of([
-          {
-            key: "Mod-s",
-            preventDefault: true,
-            run: () => {
-              onSaveRef.current();
-              return true;
-            },
-          },
-        ]),
-        EditorView.theme({
-          "&": { height: "100%", fontSize: "1rem" },
-          ".cm-scroller": {
-            fontFamily: "ui-monospace, SFMono-Regular, Consolas, monospace",
-            lineHeight: "1.7",
-          },
-        }),
-      ],
-    });
-    const view = new EditorView({ state, parent: host.current });
+    const view = new EditorView({ state: makeState(initialValue), parent: host.current });
     viewRef.current = view;
     return () => {
       view.destroy();
       viewRef.current = null;
     };
-  }, []);
+  }, [makeState]);
 
   return <div className="editor-host" ref={host} />;
 });
@@ -172,10 +248,7 @@ const MarkdownEditor = forwardRef<
 export default function App() {
   const [root, setRoot] = useState("");
   const [entries, setEntries] = useState<FileEntry[]>([]);
-  const [activePath, setActivePath] = useState<string | null>(null);
-  const [untitled, setUntitled] = useState(false);
-  const [content, setContent] = useState("");
-  const [savedContent, setSavedContent] = useState("");
+  const [tabsState, setTabsState] = useState<TabsState>(createTabsState);
   const [preview, setPreview] = useState("");
   const [previewVisible, setPreviewVisible] = useState(true);
   const [lang, setLang] = useState<Lang>("zh");
@@ -191,12 +264,39 @@ export default function App() {
   // 实时宽度的唯一来源：拖动期间直接改 DOM，React 重渲染也按它出尺寸，避免被旧 state 覆盖。
   const widthRef = useRef(sidebarWidth);
   const resizeCleanupRef = useRef<(() => void) | null>(null);
+  const prevActiveIdRef = useRef<string | null>(null);
+  const tabsStateRef = useRef(tabsState);
+  tabsStateRef.current = tabsState;
 
   const t = getMessages(lang);
-  const dirty = content !== savedContent;
-  const dirtyRef = useRef(dirty);
-  dirtyRef.current = dirty;
+  const tabs = tabsState.tabs;
+  const activeId = tabsState.activeId;
+  const activeTab = activeTabOf(tabsState);
+  const content = activeTab?.content ?? "";
+  const contentRef = useRef(content);
+  contentRef.current = content;
+  const activeIdRef = useRef(activeId);
+  activeIdRef.current = activeId;
   const savingRef = useRef(false);
+
+  // 切换标签时保存旧 EditorState 并载入目标标签的完整 state（光标、选区、撤销栈、滚动位置）。
+  useEffect(() => {
+    const ed = editorRef.current;
+    if (!ed) return;
+    const prev = prevActiveIdRef.current;
+    if (prev === activeId) return;
+    if (prev && tabsStateRef.current.tabs.some((tab) => tab.id === prev)) {
+      ed.saveState(prev);
+    }
+    if (activeId) ed.loadState(activeId, contentRef.current);
+    prevActiveIdRef.current = activeId;
+  }, [activeId]);
+
+  // 标签列表变化时清理已关闭标签的编辑器状态，避免手动同步遗漏与内存残留。
+  const tabIdsKey = tabs.map((tab) => tab.id).join("\0");
+  useEffect(() => {
+    editorRef.current?.pruneStates(new Set(tabIdsKey ? tabIdsKey.split("\0") : []));
+  }, [tabIdsKey]);
 
   const loadRoot = useCallback(async (path: string) => {
     try {
@@ -208,6 +308,9 @@ export default function App() {
       setError(String(e));
     }
   }, []);
+
+  const rootRef = useRef(root);
+  rootRef.current = root;
 
   const applySettings = useCallback((s: Settings) => {
     const nextLang: Lang = s.language === "en" ? "en" : "zh";
@@ -229,85 +332,96 @@ export default function App() {
   }, [loadRoot, applySettings]);
 
   const openFile = useCallback(async (path: string) => {
-    if (dirtyRef.current && !window.confirm(t.confirmOpen)) {
+    // 已打开的同路径标签直接激活，保留其未保存内容；否则新开标签，不丢弃其他标签。
+    const existing = findTabByPath(tabsStateRef.current, path);
+    if (existing) {
+      setTabsState((prev) => activateTab(prev, existing.id));
+      setError("");
       return;
     }
     try {
       const text = await invoke<string>("read_file", { path });
-      setActivePath(path);
-      setUntitled(false);
-      setContent(text);
-      setSavedContent(text);
+      setTabsState((prev) => openTab(prev, path, text));
       setError("");
     } catch (e) {
       setError(String(e));
     }
-  }, [t]);
+  }, []);
 
-  const saveAs = useCallback(async () => {
+  const saveAs = useCallback(async (id?: string | null) => {
     if (savingRef.current) return;
     savingRef.current = true;
     try {
+      const targetId = id ?? tabsStateRef.current.activeId;
       const path = await invoke<string | null>("save_file_dialog");
       if (!path) return;
-      await invoke("write_file", { path, content });
-      setActivePath(path);
-      setUntitled(false);
-      setSavedContent(content);
-      if (root) await loadRoot(root);
+      const target = tabsStateRef.current.tabs.find((tab) => tab.id === targetId);
+      if (!target) return;
+      // 目标路径已在另一标签打开且未保存时必须先确认，禁止静默丢弃其内容和撤销栈。
+      const dup = findTabByPath(tabsStateRef.current, path);
+      let confirmedDupId: string | null = null;
+      if (dup && dup.id !== target.id && isDirty(dup)) {
+        if (!window.confirm(t.confirmOverwriteTab)) return;
+        confirmedDupId = dup.id;
+      }
+      const snapshot = target.content;
+      await invoke("write_file", { path, content: snapshot });
+      // 函数式更新：写盘期间的新输入不会被旧快照覆盖；只移除干净重复标签或用户已确认的脏标签。
+      setTabsState((prev) => renameTab(prev, target.id, path, snapshot, confirmedDupId).state);
+      if (rootRef.current) await loadRoot(rootRef.current);
       setError("");
     } catch (e) {
       setError(String(e));
     } finally {
       savingRef.current = false;
     }
-  }, [content, root, loadRoot]);
+  }, [loadRoot, t]);
 
-  const save = useCallback(async () => {
-    if (!activePath) {
-      await saveAs();
+  const save = useCallback(async (id?: string | null) => {
+    const targetId = id ?? tabsStateRef.current.activeId;
+    const target = tabsStateRef.current.tabs.find((tab) => tab.id === targetId);
+    if (!target) return;
+    if (!target.path) {
+      await saveAs(target.id);
       return;
     }
     if (savingRef.current) return;
     savingRef.current = true;
     try {
-      await invoke("write_file", { path: activePath, content });
-      setSavedContent(content);
+      const snapshot = target.content;
+      await invoke("write_file", { path: target.path, content: snapshot });
+      // 只更新 savedContent，避免写盘期间的新输入被旧快照覆盖。
+      setTabsState((prev) => setTabSaved(prev, target.id, snapshot));
       setError("");
     } catch (e) {
       setError(String(e));
     } finally {
       savingRef.current = false;
     }
-  }, [activePath, content, saveAs]);
+  }, [saveAs]);
 
   const newDoc = useCallback(() => {
-    if (dirtyRef.current && !window.confirm(t.confirmNew)) return;
-    setActivePath(null);
-    setUntitled(true);
-    setContent("");
-    setSavedContent("");
+    setTabsState((prev) => newTab(prev, t.untitled));
+    setError("");
+  }, [t.untitled]);
+
+  const closeDoc = useCallback((id?: string | null) => {
+    const targetId = id ?? tabsStateRef.current.activeId;
+    const target = tabsStateRef.current.tabs.find((tab) => tab.id === targetId);
+    if (!target) return;
+    if (isDirty(target) && !window.confirm(t.confirmClose)) return;
+    editorRef.current?.removeState(target.id);
+    setTabsState((prev) => closeTab(prev, target.id));
     setError("");
   }, [t]);
 
-  const closeDoc = useCallback(() => {
-    if (dirtyRef.current && !window.confirm(t.confirmClose)) return;
-    setActivePath(null);
-    setUntitled(false);
-    setContent("");
-    setSavedContent("");
-    setError("");
-  }, [t]);
-
+  // 打开/关闭文件夹只切换根目录与文件树，不丢弃已打开的标签页。
   const chooseFolder = useCallback(async () => {
     try {
       const folder = await invoke<string | null>("pick_folder");
       if (folder) {
         await loadRoot(folder);
-        setActivePath(null);
-        setUntitled(false);
-        setContent("");
-        setSavedContent("");
+        setError("");
       }
     } catch (e) {
       setError(String(e));
@@ -315,15 +429,10 @@ export default function App() {
   }, [loadRoot]);
 
   const closeFolder = useCallback(() => {
-    if (dirtyRef.current && !window.confirm(t.confirmCloseFolder)) return;
     setRoot("");
     setEntries([]);
-    setActivePath(null);
-    setUntitled(false);
-    setContent("");
-    setSavedContent("");
     setError("");
-  }, [t]);
+  }, []);
 
   const menuHandlers = useRef({
     newDoc,
@@ -487,7 +596,7 @@ export default function App() {
     );
   }, [sidebarCollapsed]);
 
-  const imageBaseDir = activePath ? dirname(activePath) : root;
+  const imageBaseDir = tabImageBaseDir(activeTab, root);
 
   useEffect(() => {
     let cancelled = false;
@@ -527,12 +636,6 @@ export default function App() {
     [content],
   );
 
-  const fileName = untitled
-    ? t.untitled
-    : activePath
-      ? activePath.split(/[\\/]/).pop()
-      : t.noFile;
-
   return (
     <div className="app">
       <aside
@@ -550,7 +653,7 @@ export default function App() {
                 key={entry.path}
                 entry={entry}
                 depth={0}
-                activePath={activePath}
+                activePath={activeTab?.path ?? null}
                 onOpen={openFile}
               />
             ))
@@ -576,25 +679,48 @@ export default function App() {
       </button>
 
       <main className="workspace">
-        <header className="toolbar">
-          <div className="file-title">
-            {fileName}
-            {dirty && <span className="dirty-dot" title={t.unsaved} />}
-          </div>
-        </header>
+        <div className="tab-bar" role="tablist">
+          {tabs.map((tab) => (
+            <div
+              key={tab.id}
+              className={`tab ${tab.id === activeId ? "active" : ""}`}
+              role="tab"
+              aria-selected={tab.id === activeId}
+              title={tab.path ?? tab.title}
+              onClick={() => setTabsState((prev) => activateTab(prev, tab.id))}
+            >
+              <span className="tab-title">{tab.title}</span>
+              {isDirty(tab) && <span className="tab-dirty" title={t.unsaved} />}
+              <button
+                className="tab-close"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  closeDoc(tab.id);
+                }}
+                title={t.closeTab}
+                aria-label={`${t.closeTab}: ${tab.title}`}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
         {error && <div className="error-bar">{error}</div>}
         <div
           className="panes"
           style={{ gridTemplateColumns: previewVisible ? "1fr 1fr" : "1fr" }}
         >
           <section className="pane editor-pane">
-            {activePath || untitled ? (
+            {tabs.length > 0 ? (
               <MarkdownEditor
-                key={activePath ?? "untitled"}
                 ref={editorRef}
                 initialValue={content}
-                onChange={setContent}
-                onSave={save}
+                lang={lang}
+                onChange={(value) => {
+                  const id = activeIdRef.current;
+                  if (id) setTabsState((prev) => updateTabContent(prev, id, value));
+                }}
+                onSave={() => save()}
               />
             ) : (
               <div className="empty">{t.emptyEditor}</div>
