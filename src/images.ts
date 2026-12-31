@@ -27,11 +27,11 @@ function escapeHtml(s: string): string {
 
 function decodeAttr(s: string): string {
   return s
-    .replace(/&amp;/g, "&")
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
     .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">");
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
 }
 
 export function dirname(path: string): string {
